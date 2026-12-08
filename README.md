@@ -1,5 +1,7 @@
 # Voronoi Vase Studio
 
+https://nchaudhury.github.io/voronoi-vase/
+
 Design a 3D-printable Voronoi vase in your browser and download it as an STL. Everything runs locally in the page: no sign-up, no uploads, no server.
 
 ![Voronoi Vase Studio](preview.png)
