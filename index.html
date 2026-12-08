@@ -125,6 +125,8 @@ input[type=range]:focus-visible{outline:2px solid var(--acc);outline-offset:2px;
         <button data-b="open" aria-pressed="false">Open</button>
       </div>
       <div id="g-rims"></div>
+      <label class="toggle" style="margin-top:-2px"><input type="checkbox" id="closeEdges" checked> Close cells at open edges</label>
+      <p class="note" id="close-note" style="margin:-8px 0 14px">Where there is no rim, cells the edge would cut through are removed, so the edge follows the struts and every cell is closed.</p>
       <div id="g-base"></div>
     </section>
     <section>
@@ -432,12 +434,24 @@ var VaseEngine = (function () {
       PN[e1 * 3] = gx; PN[e1 * 3 + 1] = gy; PN[e1 * 3 + 2] = gz;
       PC[e1] = gx * (SX[i] + SX[o2]) / 2 + gy * (SY[i] + SY[o2]) / 2 + gz * (SZ[i] + SZ[o2]) / 2;
     }
+    // Cells cut by an open edge (no rim) are removed whole, so the edge follows struts and every remaining cell closes.
+    var cut = new Uint8Array(sd.n), bmode = p.baseMode || (p.base ? "solid" : "open"), ncut = 0;
+    if (p.closeEdges !== false) {
+      var band = hw + 0.3;
+      for (j = 0; j <= NV; j++) {
+        var nearTop = rimT <= 0 && S - row.s[j] <= band, nearBot = !wrap && bmode === "open" && rimB <= 0 && row.s[j] <= band;
+        if (!nearTop && !nearBot) continue;
+        for (i = 0; i < NU; i++) { var cs = NS[j * NU + i]; if (!cut[cs]) { cut[cs] = 1; ncut++; } }
+      }
+      if (ncut > sd.n * 0.5) { cut.fill(0); ncut = 0; }
+    }
     // Pass B: distance to the nearest Voronoi edge, smoothly rounded, then rims.
     for (j = 0; j <= NV; j++) {
       var rmB = row.rm[j], pyB = row.ym[j], sv = row.s[j], sn = sv / S, kR = p.rounding * 0.45 * sd.unit * sd.g(sn);
       for (i = 0; i < NU; i++) {
-        var pxB = rmB * CO[i], pzB = rmB * SI[i], v2 = j * NU + i, s1 = NS[v2], e = 1e9;
+        var pxB = rmB * CO[i], pzB = rmB * SI[i], v2 = j * NU + i, s1 = NS[v2], e = 1e9, c1 = cut[s1];
         for (var e2 = NBs[s1]; e2 < NBs[s1 + 1]; e2++) {
+          if (c1 && cut[nbl[e2]]) continue;
           var dd = PC[e2] - (PN[e2 * 3] * pxB + PN[e2 * 3 + 1] * pyB + PN[e2 * 3 + 2] * pzB);
           e = kR > 1e-4 ? smin(e, dd, kR) : (dd < e ? dd : e);
         }
@@ -555,7 +569,7 @@ var VaseEngine = (function () {
     }
     return {
       positions: pos, indices: idx,
-      debug: dbg, stats: { links: links, triangles: idx.length / 3, cells: sd.n, cellsWanted: Math.round(p.cells), avgCell: 2 * Math.sqrt(sd.area / Math.max(1, sd.n) / Math.PI), volume: vol + bvol, grid: [NU, NV], res: res, ms: Date.now() - T0, maxDiameter: 2 * maxR, height: H }
+      debug: dbg, stats: { trimmed: ncut, links: links, triangles: idx.length / 3, cells: sd.n, cellsWanted: Math.round(p.cells), avgCell: 2 * Math.sqrt(sd.area / Math.max(1, sd.n) / Math.PI), volume: vol + bvol, grid: [NU, NV], res: res, ms: Date.now() - T0, maxDiameter: 2 * maxR, height: H }
     };
   }
   function signedVolume(pos, idx, from, to) {
@@ -594,7 +608,7 @@ if (typeof module !== "undefined") module.exports = VaseEngine;
 const $ = s => document.querySelector(s);
 const P = {
   height: 180, diameter: 110, thickness: 2.4, strut: 2.2, cells: 140, rounding: 0.6, regularity: 0.75, gradient: 0, seed: 7,
-  rimTop: 4, rimBottom: 0, baseMode: "voronoi", baseThickness: 2.4, corner: 10, quality: "normal",
+  rimTop: 4, rimBottom: 0, closeEdges: true, baseMode: "voronoi", baseThickness: 2.4, corner: 10, quality: "normal",
   shape: [[0.62, 0], [0.9, 0.22], [1, 0.42], [0.7, 0.74], [0.5, 0.9], [0.56, 1]],
   thick: [[1, 0], [1, 1]]
 };
@@ -640,11 +654,12 @@ function baseUI() {
   $("#c-rimBottom label").textContent = m === "voronoi" ? "Foot ring" : "Bottom rim";
   $("#c-baseThickness label").textContent = m === "voronoi" ? "Bottom thickness" : "Base thickness";
 }
-function syncAll() { for (const k in ctlEls) syncCtl(k); $("#n-seed").value = P.seed; baseUI(); }
+function syncAll() { for (const k in ctlEls) syncCtl(k); $("#n-seed").value = P.seed; $("#closeEdges").checked = P.closeEdges; baseUI(); }
 const PROF_KEYS = ["height", "diameter", "thickness", "rimTop", "rimBottom", "baseThickness", "corner"];
 function onParam(k, draft) { if (PROF_KEYS.includes(k)) drawProfile(); schedule(draft); }
 $("#n-seed").addEventListener("change", e => { P.seed = Math.max(1, Math.round(+e.target.value) || 1); e.target.value = P.seed; schedule(false); });
 $("#shuffle").addEventListener("click", () => { P.seed = 1 + Math.floor(Math.random() * 99999); $("#n-seed").value = P.seed; schedule(false); });
+$("#closeEdges").addEventListener("change", e => { P.closeEdges = e.target.checked; schedule(false); });
 document.querySelectorAll("#basemode button").forEach(b => b.addEventListener("click", () => { P.baseMode = b.dataset.b; baseUI(); drawProfile(); schedule(false); }));
 document.querySelectorAll("#quality button").forEach(b => b.addEventListener("click", () => {
   P.quality = b.dataset.q; document.querySelectorAll("#quality button").forEach(x => x.setAttribute("aria-pressed", x === b)); schedule(false);
