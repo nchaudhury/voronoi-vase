@@ -443,6 +443,27 @@ var VaseEngine = (function () {
         if (!nearTop && !nearBot) continue;
         for (i = 0; i < NU; i++) { var cs = NS[j * NU + i]; if (!cut[cs]) { cut[cs] = 1; ncut++; } }
       }
+      // Remove lone horns: kept cells along a trimmed edge that rise well above the typical edge height (one pass, no cascade).
+      if (ncut) {
+        var n2 = sd.n, adj = new Uint8Array(n2 * n2), sMax = new Float64Array(n2).fill(-1), sMin = new Float64Array(n2).fill(1e9), cutTop = new Uint8Array(n2), cutBot = new Uint8Array(n2);
+        for (j = 0; j <= NV; j++) for (i = 0; i < NU; i++) {
+          var va = NS[j * NU + i], vb = NS[j * NU + (i + 1) % NU], sj = row.s[j];
+          if (sj > sMax[va]) sMax[va] = sj; if (sj < sMin[va]) sMin[va] = sj;
+          if (va !== vb) { adj[va * n2 + vb] = 1; adj[vb * n2 + va] = 1; }
+          if (j < NV) { var vc = NS[(j + 1) * NU + i]; if (va !== vc) { adj[va * n2 + vc] = 1; adj[vc * n2 + va] = 1; } }
+        }
+        for (var c3 = 0; c3 < n2; c3++) if (cut[c3]) { if (S - sMax[c3] <= band) cutTop[c3] = 1; else cutBot[c3] = 1; }
+        var cellAvg = 2 * Math.sqrt(sd.area / Math.max(1, n2) / Math.PI);
+        var trim = function (flags, top) {
+          var edge = [];
+          for (var c4 = 0; c4 < n2; c4++) { if (cut[c4]) continue; for (var k4 = 0; k4 < n2; k4++) if (flags[k4] && adj[c4 * n2 + k4]) { edge.push(c4); break; } }
+          if (edge.length < 3) return [];
+          var hs = edge.map(function (c5) { return top ? sMax[c5] : -sMin[c5]; }).sort(function (x, y) { return x - y; }), med = hs[hs.length >> 1];
+          return edge.filter(function (c5) { return (top ? sMax[c5] : -sMin[c5]) > med + 0.45 * cellAvg; });
+        };
+        var horns = trim(cutTop, true).concat(trim(cutBot, false));
+        for (var h2 = 0; h2 < horns.length; h2++) if (!cut[horns[h2]]) { cut[horns[h2]] = 1; ncut++; }
+      }
       if (ncut > sd.n * 0.5) { cut.fill(0); ncut = 0; }
     }
     // Pass B: distance to the nearest Voronoi edge, smoothly rounded, then rims.
@@ -450,10 +471,19 @@ var VaseEngine = (function () {
       var rmB = row.rm[j], pyB = row.ym[j], sv = row.s[j], sn = sv / S, kR = p.rounding * 0.45 * sd.unit * sd.g(sn);
       for (i = 0; i < NU; i++) {
         var pxB = rmB * CO[i], pzB = rmB * SI[i], v2 = j * NU + i, s1 = NS[v2], e = 1e9, c1 = cut[s1];
-        for (var e2 = NBs[s1]; e2 < NBs[s1 + 1]; e2++) {
-          if (c1 && cut[nbl[e2]]) continue;
-          var dd = PC[e2] - (PN[e2 * 3] * pxB + PN[e2 * 3 + 1] * pyB + PN[e2 * 3 + 2] * pzB);
-          e = kR > 1e-4 ? smin(e, dd, kR) : (dd < e ? dd : e);
+        if (!c1) {
+          for (var e2 = NBs[s1]; e2 < NBs[s1 + 1]; e2++) {
+            var dd = PC[e2] - (PN[e2 * 3] * pxB + PN[e2 * 3 + 1] * pyB + PN[e2 * 3 + 2] * pzB);
+            e = kR > 1e-4 ? smin(e, dd, kR) : (dd < e ? dd : e);
+          }
+        } else {
+          // Inside a removed cell: distance to the nearest kept cell itself (not its edge's infinite line), so struts stop at its corners.
+          for (e2 = NBs[s1]; e2 < NBs[s1 + 1]; e2++) {
+            var A = nbl[e2]; if (cut[A]) continue;
+            var DA = -1e9;
+            for (var e3 = NBs[A]; e3 < NBs[A + 1]; e3++) { var vio = (PN[e3 * 3] * pxB + PN[e3 * 3 + 1] * pyB + PN[e3 * 3 + 2] * pzB) - PC[e3]; if (vio > DA) DA = vio; }
+            e = kR > 1e-4 ? smin(e, DA, kR) : (DA < e ? DA : e);
+          }
         }
         var f = e - hw;
         if (wrap) { if (rimB > 0) f = smin(f, Math.abs(sv - row.cornerS) - rimB, kRim); if (j === 0) f = Math.max(f, 0.05); }
