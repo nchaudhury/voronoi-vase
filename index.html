@@ -49,10 +49,15 @@ h1,h2,.fig-num{font-family:"Space Grotesk",Inter,sans-serif;font-weight:500;lett
 .btn-dl:hover{background:#00bd6e}
 .btn-dl:active{transform:translateY(1px)}
 .btn-dl:disabled{opacity:.6;cursor:progress}
+.vbtns{display:flex;gap:6px}
+.vbtn{font:500 13px Inter,sans-serif;color:#dfe7e3;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);border-radius:8px;padding:6px 10px;min-height:34px;cursor:pointer;display:flex;align-items:center;gap:6px}
+.vbtn:hover{background:rgba(255,255,255,.13)}
+.vbtn[aria-pressed=true]{border-color:#00a862;color:#fff;background:rgba(0,168,98,.22)}
+.vbtn kbd{font:600 11px Inter,sans-serif;color:#aab6b0;border:1px solid rgba(255,255,255,.22);border-radius:4px;padding:0 5px;line-height:16px}
 .dl-note{font-size:12.5px;color:#9aa6a0;max-width:230px;text-align:right}
 @media(max-width:1280px){.ov-br{display:none}}
 .busy{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#cfd8d3;font-size:14px;z-index:2;pointer-events:none}
-@media(max-width:860px){.ov-tl{right:88px}.ov-tl h1{font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.long{display:none}.ov-tl p{display:none}.ov-br,.dl-note{display:none}.btn-dl{padding:10px 14px;font-size:14px}.ov-bl{bottom:10px;max-width:100%;right:16px}}
+@media(max-width:860px){.ov-tl{right:88px}.ov-tl h1{font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.long{display:none}.vbtn kbd{display:none}.vbtn{padding:5px 9px}.ov-tl p{display:none}.ov-br,.dl-note{display:none}.btn-dl{padding:10px 14px;font-size:14px}.ov-bl{bottom:10px;max-width:100%;right:16px}}
 section{padding-block:18px;border-bottom:1px solid var(--line)}
 section:last-child{border-bottom:0}
 h2{font-size:17px;margin:0 0 12px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
@@ -144,9 +149,9 @@ input[type=range]:focus-visible{outline:2px solid var(--acc);outline-offset:2px;
 
   <main class="stage" id="stage">
     <div class="ov ov-tl"><h1>Voronoi Vase Studio</h1><p id="spec"></p></div>
-    <div class="ov ov-tr"><button class="btn-dl" id="dl"><span class="long">Download </span>STL</button><span class="dl-note" id="dl-note"></span></div>
+    <div class="ov ov-tr"><button class="btn-dl" id="dl"><span class="long">Download </span>STL</button><div class="vbtns"><button class="vbtn" id="resetBtn" title="Reset view (R)">Reset<span class="long"> view</span> <kbd>R</kbd></button><button class="vbtn" id="spinBtn" aria-pressed="false" title="Start or stop orbiting (O)">Orbit <kbd>O</kbd></button></div><span class="dl-note" id="dl-note"></span></div>
     <div class="ov ov-bl" id="stats"></div>
-    <div class="ov ov-br">Drag to orbit · scroll or pinch to zoom · double-click to reset</div>
+    <div class="ov ov-br">Drag to rotate · scroll or pinch to zoom</div>
     <div class="busy" id="busy" hidden>Building mesh…</div>
   </main>
 </div>
@@ -845,7 +850,7 @@ function placeCam() { const o = orbit; camera.position.set(o.r * Math.sin(o.ph) 
 function fit() { const tn = Math.tan(16 * Math.PI / 180), asp = Math.max(0.3, camera.aspect || 1); orbit.r = Math.max(P.height * 0.66 / tn, P.diameter * 0.72 / (tn * asp)); orbit.ty = P.height * 0.5; orbit.ph = 1.22; needRender = true; }
 const ptrs = new Map(); let pinch0 = 0;
 const cv = renderer.domElement;
-cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); spin = false; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
+cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); setSpin(false); if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
 cv.addEventListener("pointermove", e => {
   if (!ptrs.has(e.pointerId)) return;
   const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
@@ -856,7 +861,18 @@ cv.addEventListener("pointermove", e => {
 const pup = e => { ptrs.delete(e.pointerId); pinch0 = 0; };
 cv.addEventListener("pointerup", pup); cv.addEventListener("pointercancel", pup);
 cv.addEventListener("wheel", e => { e.preventDefault(); orbit.r = Math.min(4000, Math.max(60, orbit.r * Math.exp(e.deltaY * 0.0012))); needRender = true; }, { passive: false });
-cv.addEventListener("dblclick", () => { fit(); });
+cv.addEventListener("dblclick", () => resetView());
+function setSpin(on) { spin = on; $("#spinBtn").setAttribute("aria-pressed", on); needRender = true; }
+function resetView() { fit(); orbit.th = 0.6; needRender = true; }
+$("#resetBtn").addEventListener("click", resetView);
+$("#spinBtn").addEventListener("click", () => setSpin(!spin));
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest("input, textarea, select, [contenteditable]")) return;
+  const k = e.key.toLowerCase();
+  if (k === "r") { e.preventDefault(); resetView(); }
+  else if (k === "o") { e.preventDefault(); setSpin(!spin); }
+});
+setSpin(spin);
 new ResizeObserver(() => { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix(); needRender = true; }).observe(stage);
 (function loop() { requestAnimationFrame(loop); if (spin) { orbit.th += 0.0035; needRender = true; } if (needRender) { placeCam(); renderer.render(scene, camera); needRender = false; } })();
 
