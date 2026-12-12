@@ -188,11 +188,11 @@ var VaseEngine = (function () {
   function sorted(pts) { return pts.slice().sort(function (a, b) { return a[1] - b[1]; }); }
 
   // Profile resampled at M+1 rows evenly spaced by arc length.
-  // Outer surface (ro, y), inner surface (ri, yi), mid-wall (rm, ym). In "voronoi" base mode the curve starts
-  // near the axis, runs across the bottom, turns a rounded corner and climbs the wall, so the pattern wraps under.
+  // Outer surface (ro, y), inner surface (ri, yi), mid-wall (rm, ym). In "voronoi" and "solid" base modes the curve starts
+  // near the axis, runs across the bottom, turns a rounded corner and climbs the wall, so the pattern or the solid floor wraps under.
   function profile(p, M) {
     var H = p.height, R = p.diameter / 2, sh = sorted(p.shape), th = sorted(p.thick);
-    var mode = p.baseMode || (p.base ? "solid" : "open"), wrap = mode === "voronoi";
+    var mode = p.baseMode || (p.base ? "solid" : "open"), wrap = mode !== "open";
     var fr = mono(sh.map(function (q) { return q[1]; }), sh.map(function (q) { return q[0]; }));
     var ft = mono(th.map(function (q) { return q[1]; }), th.map(function (q) { return q[0]; }));
     function wall(y) { var h = y / H, a = fr(h), t = p.thickness * Math.min(3, Math.max(0.25, ft(h)[0])), dr = a[1] * R / H, sl = Math.min(Math.sqrt(1 + dr * dr), 3); return [Math.max(R * a[0], t * sl + 1.5), t]; }
@@ -215,9 +215,10 @@ var VaseEngine = (function () {
     var D = PR.length - 1, S = new Float64Array(D + 1);
     for (k = 1; k <= D; k++) S[k] = S[k - 1] + Math.hypot(PR[k] - PR[k - 1], PY[k] - PY[k - 1]);
     if (wrap) cornerS = S[cornerIdx];
+    var floorS = 0; if (mode === "solid") { k = 0; while (PY[k] < p.baseThickness) k++; floorS = S[k]; } // solid up to the height of the base slab
     var TX = new Float64Array(D + 1), TY = new Float64Array(D + 1);
     for (k = 0; k <= D; k++) { var ka = Math.max(0, k - 1), kb = Math.min(D, k + 1), dx = PR[kb] - PR[ka], dy = PY[kb] - PY[ka], L = Math.hypot(dx, dy) || 1; TX[k] = dx / L; TY[k] = dy / L; }
-    var St = S[D], out = { y: new Float64Array(M + 1), yi: new Float64Array(M + 1), ym: new Float64Array(M + 1), ro: new Float64Array(M + 1), ri: new Float64Array(M + 1), rm: new Float64Array(M + 1), s: new Float64Array(M + 1), t: new Float64Array(M + 1), S: St, M: M, H: H, R: R, maxRo: 0, wrap: wrap, cornerS: cornerS, r0: r0 };
+    var St = S[D], out = { y: new Float64Array(M + 1), yi: new Float64Array(M + 1), ym: new Float64Array(M + 1), ro: new Float64Array(M + 1), ri: new Float64Array(M + 1), rm: new Float64Array(M + 1), s: new Float64Array(M + 1), t: new Float64Array(M + 1), S: St, M: M, H: H, R: R, maxRo: 0, wrap: wrap, cornerS: cornerS, floorS: floorS, r0: r0 };
     var c = 0;
     for (var j = 0; j <= M; j++) {
       var target = St * j / M;
@@ -328,7 +329,7 @@ var VaseEngine = (function () {
         if (path) { carve(path, F, NU, NV, row, dth, hw); links++; }
       }
     }
-    if (wrap) for (i = 0; i < NU; i++) F[i] = Math.max(F[i], 0.05);
+    if (wrap && !row.floorS) for (i = 0; i < NU; i++) F[i] = Math.max(F[i], 0.05);
     return links;
   }
   function shortest(src, lab, target, F, NU, NV, row, dth) {
@@ -491,7 +492,8 @@ var VaseEngine = (function () {
           }
         }
         var f = e - hw;
-        if (wrap) { if (rimB > 0) f = smin(f, Math.abs(sv - row.cornerS) - rimB, kRim); if (j === 0) f = Math.max(f, 0.05); }
+        if (row.floorS) f = smin(f, sv - row.floorS - rimB, kRim);
+        else if (wrap) { if (rimB > 0) f = smin(f, Math.abs(sv - row.cornerS) - rimB, kRim); if (j === 0) f = Math.max(f, 0.05); }
         else if (rimB > 0) f = smin(f, sv - rimB, kRim);
         if (rimT > 0) f = smin(f, (S - rimT) - sv, kRim);
         if (f === 0) f = 1e-7;
@@ -556,17 +558,14 @@ var VaseEngine = (function () {
       }
     }
     var cOut = -1, cIn = -1; if (wrap) { cOut = nv++; cIn = nv++; }
-    var Nb = 0, rb = 0, bt = p.baseThickness, solidBase = (p.baseMode || (p.base ? "solid" : "open")) === "solid";
-    if (solidBase) { rb = Math.max(1, (row.ro[0] + row.ri[0]) / 2); Nb = Math.max(48, Math.ceil(TAU * rb / 1.5)); }
-    var baseV = solidBase ? 2 + 2 * Nb : 0, pos = new Float32Array((nv + baseV) * 3);
+    var pos = new Float32Array(nv * 3);
     if (wrap) { pos[cOut * 3 + 1] = row.y[0]; pos[cIn * 3 + 1] = row.yi[0]; }
     pos.set(OX, 0); pos.set(IX, nv0 * 3);
     for (v = 0; v < nv0; v++) {
       if (cO[v] >= 0) { pos.set(OX.subarray(v * 3, v * 3 + 3), cO[v] * 3); pos.set(IX.subarray(v * 3, v * 3 + 3), cI[v] * 3); }
       if (rO[v] >= 0) { pos.set(OX.subarray(v * 3, v * 3 + 3), rO[v] * 3); pos.set(IX.subarray(v * 3, v * 3 + 3), rI[v] * 3); }
     }
-    var nT = tri.length / 3, nW = wall.length / 3, latticeIdx = (nT * 2 + nW * 2) * 3, baseIdx = solidBase ? Nb * 4 * 3 : 0;
-    var idx = new Uint32Array(latticeIdx + baseIdx), at = 0;
+    var idx = new Uint32Array(tri.length * 2 + wall.length * 2), at = 0;
     for (var t3 = 0; t3 < tri.length; t3 += 3) {
       var A = tri[t3], B = tri[t3 + 1], C = tri[t3 + 2];
       idx[at++] = A; idx[at++] = C; idx[at++] = B;
@@ -580,31 +579,11 @@ var VaseEngine = (function () {
       idx[at++] = Ao; idx[at++] = Bi; idx[at++] = Ai;
     }
     // Safety: orient the lattice so its signed volume is positive (normals point out of the material).
-    var vol = signedVolume(pos, idx, 0, latticeIdx);
-    if (vol < 0) { for (var z = 0; z < latticeIdx; z += 3) { var sw = idx[z + 1]; idx[z + 1] = idx[z + 2]; idx[z + 2] = sw; } vol = -vol; }
-    var bvol = 0;
-    if (solidBase) {
-      var bc = nv, tc = nv + 1, rb0 = nv + 2, rt0 = nv + 2 + Nb;
-      pos[bc * 3] = 0; pos[bc * 3 + 1] = 0; pos[bc * 3 + 2] = 0; pos[tc * 3] = 0; pos[tc * 3 + 1] = bt; pos[tc * 3 + 2] = 0;
-      for (k = 0; k < Nb; k++) {
-        var an = k / Nb * TAU, xx2 = rb * Math.cos(an), zz2 = rb * Math.sin(an);
-        pos[(rb0 + k) * 3] = xx2; pos[(rb0 + k) * 3 + 1] = 0; pos[(rb0 + k) * 3 + 2] = zz2;
-        pos[(rt0 + k) * 3] = xx2; pos[(rt0 + k) * 3 + 1] = bt; pos[(rt0 + k) * 3 + 2] = zz2;
-      }
-      var bstart = at;
-      for (k = 0; k < Nb; k++) {
-        var k1 = (k + 1) % Nb;
-        idx[at++] = tc; idx[at++] = rt0 + k1; idx[at++] = rt0 + k;
-        idx[at++] = bc; idx[at++] = rb0 + k; idx[at++] = rb0 + k1;
-        idx[at++] = rb0 + k; idx[at++] = rt0 + k1; idx[at++] = rb0 + k1;
-        idx[at++] = rb0 + k; idx[at++] = rt0 + k; idx[at++] = rt0 + k1;
-      }
-      bvol = signedVolume(pos, idx, bstart, at);
-      if (bvol < 0) { for (z = bstart; z < at; z += 3) { sw = idx[z + 1]; idx[z + 1] = idx[z + 2]; idx[z + 2] = sw; } bvol = -bvol; }
-    }
+    var vol = signedVolume(pos, idx, 0, at);
+    if (vol < 0) { for (var z = 0; z < at; z += 3) { var sw = idx[z + 1]; idx[z + 1] = idx[z + 2]; idx[z + 2] = sw; } vol = -vol; }
     return {
       positions: pos, indices: idx,
-      debug: dbg, stats: { trimmed: ncut, links: links, triangles: idx.length / 3, cells: sd.n, cellsWanted: Math.round(p.cells), avgCell: 2 * Math.sqrt(sd.area / Math.max(1, sd.n) / Math.PI), volume: vol + bvol, grid: [NU, NV], res: res, ms: Date.now() - T0, maxDiameter: 2 * maxR, height: H }
+      debug: dbg, stats: { trimmed: ncut, links: links, triangles: idx.length / 3, cells: sd.n, cellsWanted: Math.round(p.cells), avgCell: 2 * Math.sqrt(sd.area / Math.max(1, sd.n) / Math.PI), volume: vol, grid: [NU, NV], res: res, ms: Date.now() - T0, maxDiameter: 2 * maxR, height: H }
     };
   }
   function signedVolume(pos, idx, from, to) {
@@ -704,7 +683,7 @@ function syncCtl(k) { const c = ctlEls[k]; c.r.value = P[k]; c.n.value = fmt(P[k
 function baseUI() {
   const m = P.baseMode;
   document.querySelectorAll("#basemode button").forEach(x => x.setAttribute("aria-pressed", x.dataset.b === m));
-  $("#c-corner").hidden = m !== "voronoi"; $("#c-baseThickness").hidden = m === "open";
+  $("#c-corner").hidden = m === "open"; $("#c-baseThickness").hidden = m === "open";
   $("#c-rimBottom label").textContent = m === "voronoi" ? "Foot ring" : "Bottom rim";
   $("#c-baseThickness label").textContent = m === "voronoi" ? "Bottom thickness" : "Base thickness";
 }
@@ -786,11 +765,11 @@ function drawProfile() {
       c.strokeStyle = sgn > 0 ? acc : mute; c.lineWidth = sgn > 0 ? 2 : 1;
       c.beginPath(); for (let j = 0; j <= prof.M; j++) { const x = L.cx + sgn * prof.ro[j] * k, y = L.by - prof.y[j] * k; j ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke();
     }
-    if (P.baseMode === "solid") { const rb = (prof.ro[0] + prof.ri[0]) / 2; c.globalAlpha = 0.3; c.fillStyle = acc; c.fillRect(L.cx - rb * k, L.by - P.baseThickness * k, 2 * rb * k, P.baseThickness * k); c.globalAlpha = 1; }
     c.lineWidth = 1.5; c.setLineDash([2, 3]); c.strokeStyle = acc;
     const marks = [];
     if (P.rimTop > 0) marks.push(prof.S - P.rimTop);
-    if (prof.wrap) { if (P.rimBottom > 0) marks.push(prof.cornerS - P.rimBottom, prof.cornerS + P.rimBottom); }
+    if (prof.floorS) marks.push(prof.floorS + P.rimBottom);
+    else if (prof.wrap) { if (P.rimBottom > 0) marks.push(prof.cornerS - P.rimBottom, prof.cornerS + P.rimBottom); }
     else if (P.rimBottom > 0) marks.push(P.rimBottom);
     for (const sm of marks) {
       let j = 0; while (j < prof.M && prof.s[j] < sm) j++;
