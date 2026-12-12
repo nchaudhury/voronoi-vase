@@ -13,6 +13,7 @@ Design a 3D-printable Voronoi vase in your browser and download it as an STL. Ev
 - **Close the edges.** With no rim, cells the top edge would cut are removed, so every cell is closed.
 - **Wrap the bottom.** The pattern can continue under the base, round a filleted corner, or you can choose a solid or open bottom.
 - **Look around.** Drag to rotate, scroll or pinch to zoom. Press **R** to reset the view and **O** to start or stop orbiting.
+- **Pick up where you left off.** Your last vase is kept in your browser and loads on your next visit.
 - **Export.** Download a binary STL in millimetres, Z up, ready for any slicer.
 
 The cells are placed on the actual 3D surface, so they keep their size in millimetres over bulges and necks. Every export is a single closed, manifold mesh.

@@ -643,7 +643,7 @@ if (typeof module !== "undefined") module.exports = VaseEngine;
 const $ = s => document.querySelector(s);
 const P = {
   height: 180, diameter: 110, thickness: 2.4, strut: 2.2, cells: 140, rounding: 0.6, regularity: 0.75, gradient: 0, seed: 7,
-  rimTop: 4, rimBottom: 0, closeEdges: true, baseMode: "voronoi", baseThickness: 2.4, corner: 10, quality: "normal",
+  rimTop: 4, rimBottom: 0, closeEdges: true, baseMode: "voronoi", baseThickness: 2.4, corner: 10, quality: "normal", color: "#c8643b",
   shape: [[0.62, 0], [0.9, 0.22], [1, 0.42], [0.7, 0.74], [0.5, 0.9], [0.56, 1]],
   thick: [[1, 0], [1, 1]]
 };
@@ -663,6 +663,25 @@ const SPEC = {
   "g-base": [["baseThickness", "Base thickness", 0.8, 6, 0.1, "mm"], ["corner", "Corner radius", 2, 40, 0.5, "mm"]]
 };
 const SWATCH = [["Terracotta", "#c8643b"], ["Porcelain", "#efece6"], ["Sage", "#8ea98a"], ["Cobalt", "#2f62c9"], ["Saffron", "#e8a91c"], ["Graphite", "#3a3d42"]];
+
+/* ---------- last vase, kept in this browser ---------- */
+const SAVE_KEY = "voronoi-vase:last";
+function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(P)); } catch (e) { /* storage blocked or full: the page still works */ } }
+// Checks every value: a bad save would otherwise break the page on every visit.
+function restore() {
+  let s; try { s = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
+  if (!s) return;
+  for (const [k, , mn, mx] of Object.values(SPEC).flat()) if (Number.isFinite(s[k])) P[k] = Math.min(mx, Math.max(mn, s[k]));
+  if (Number.isInteger(s.seed) && s.seed > 0) P.seed = s.seed;
+  if (typeof s.closeEdges === "boolean") P.closeEdges = s.closeEdges;
+  if (["voronoi", "solid", "open"].includes(s.baseMode)) P.baseMode = s.baseMode;
+  if (["draft", "normal", "fine"].includes(s.quality)) P.quality = s.quality;
+  if (SWATCH.some(([, c]) => c === s.color)) P.color = s.color;
+  const okPts = a => Array.isArray(a) && a.length > 1 && a.every(q => Array.isArray(q) && q[0] > 0 && q[0] <= 3 && q[1] >= 0 && q[1] <= 1) && a[0][1] === 0 && a[a.length - 1][1] === 1;
+  if (okPts(s.shape)) P.shape = s.shape;
+  if (okPts(s.thick)) P.thick = s.thick;
+}
+restore();
 
 /* ---------- controls ---------- */
 const fmt = (v, st) => st >= 1 ? String(Math.round(v)) : st >= 0.1 ? (+v).toFixed(1) : (+v).toFixed(2);
@@ -689,7 +708,8 @@ function baseUI() {
   $("#c-rimBottom label").textContent = m === "voronoi" ? "Foot ring" : "Bottom rim";
   $("#c-baseThickness label").textContent = m === "voronoi" ? "Bottom thickness" : "Base thickness";
 }
-function syncAll() { for (const k in ctlEls) syncCtl(k); $("#n-seed").value = P.seed; $("#closeEdges").checked = P.closeEdges; baseUI(); }
+function syncAll() { for (const k in ctlEls) syncCtl(k); $("#n-seed").value = P.seed; $("#closeEdges").checked = P.closeEdges; baseUI(); qualityUI(); }
+function qualityUI() { document.querySelectorAll("#quality button").forEach(x => x.setAttribute("aria-pressed", x.dataset.q === P.quality)); }
 const PROF_KEYS = ["height", "diameter", "thickness", "rimTop", "rimBottom", "baseThickness", "corner"];
 function onParam(k, draft) { if (PROF_KEYS.includes(k)) drawProfile(); schedule(draft); }
 $("#n-seed").addEventListener("change", e => { P.seed = Math.max(1, Math.round(+e.target.value) || 1); e.target.value = P.seed; schedule(false); });
@@ -697,13 +717,14 @@ $("#shuffle").addEventListener("click", () => { P.seed = 1 + Math.floor(Math.ran
 $("#closeEdges").addEventListener("change", e => { P.closeEdges = e.target.checked; schedule(false); });
 document.querySelectorAll("#basemode button").forEach(b => b.addEventListener("click", () => { P.baseMode = b.dataset.b; baseUI(); drawProfile(); schedule(false); }));
 document.querySelectorAll("#quality button").forEach(b => b.addEventListener("click", () => {
-  P.quality = b.dataset.q; document.querySelectorAll("#quality button").forEach(x => x.setAttribute("aria-pressed", x === b)); schedule(false);
+  P.quality = b.dataset.q; qualityUI(); schedule(false);
 }));
-$("#swatches").innerHTML = SWATCH.map(([n, c], i) => `<button style="background:${c}" aria-label="${n}" title="${n}" aria-pressed="${i === 0}" data-c="${c}"></button>`).join("");
+$("#swatches").innerHTML = SWATCH.map(([n, c]) => `<button style="background:${c}" aria-label="${n}" title="${n}" aria-pressed="${c === P.color}" data-c="${c}"></button>`).join("");
 $("#swatches").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   document.querySelectorAll("#swatches button").forEach(x => x.setAttribute("aria-pressed", x === b));
-  material.color.set(b.dataset.c).convertSRGBToLinear(); needRender = true;
+  P.color = b.dataset.c; save();
+  material.color.set(P.color).convertSRGBToLinear(); needRender = true;
 });
 
 /* ---------- profile editor ---------- */
@@ -838,7 +859,7 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0x2e3532, 0.75));
 const key = new THREE.DirectionalLight(0xffffff, 1.05); key.position.set(-1.2, 2.2, 1.6); scene.add(key);
 const fillL = new THREE.DirectionalLight(0xbfd8ff, 0.35); fillL.position.set(1.8, 0.6, -1.2); scene.add(fillL);
 const back = new THREE.DirectionalLight(0xffffff, 0.45); back.position.set(0.4, 1.2, -2.2); scene.add(back);
-const material = new THREE.MeshStandardMaterial({ color: new THREE.Color(SWATCH[0][1]).convertSRGBToLinear(), roughness: 0.6, metalness: 0 });
+const material = new THREE.MeshStandardMaterial({ color: new THREE.Color(P.color).convertSRGBToLinear(), roughness: 0.6, metalness: 0 });
 let mesh = null;
 const grid = new THREE.GridHelper(600, 60, 0x34403b, 0x232a27); grid.material.transparent = true; grid.material.opacity = 0.7; scene.add(grid);
 const shTex = (() => { const cv = document.createElement("canvas"); cv.width = cv.height = 128; const g = cv.getContext("2d"), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, "rgba(0,0,0,.55)"); gr.addColorStop(0.55, "rgba(0,0,0,.22)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(cv); })();
@@ -885,6 +906,7 @@ function run(draft) {
   try { geo = VaseEngine.build(P, draft ? Math.max(RES.draft, RES[P.quality]) : RES[P.quality], draft || P.quality === "draft"); }
   catch (err) { $("#busy").hidden = true; $("#stats").textContent = "Could not build this shape: " + err.message; return; }
   lastGeo = geo; lastDraft = draft && P.quality !== "draft";
+  if (!draft) save();
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(geo.positions, 3));
   g.setIndex(new THREE.BufferAttribute(geo.indices, 1));
